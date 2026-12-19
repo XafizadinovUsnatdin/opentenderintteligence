@@ -1,7 +1,9 @@
 from fastapi import FastAPI, Depends, Query, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Optional, List, Any, Dict
-from sqlalchemy import select, desc, text, or_
+from sqlalchemy import select, desc, func, text, or_
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from contextlib import asynccontextmanager
 import httpx
@@ -63,10 +65,16 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# CORS configuration
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "DASHBOARD_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+    ).split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Security Warning: Change to specific domains in production
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -84,7 +92,7 @@ async def log_user_activity(
     user_agent = None
     if request:
         ip_address = request.client.host if request.client else None
-        user_agent = request.headers.get("user-agent")
+        user_agent = request.headers.get("user-agent", "")[:512] or None
         
     log = UserActivityLog(
         user_id=user_id,
@@ -97,14 +105,57 @@ async def log_user_activity(
     await session.commit()
 
 # --- Authentication Endpoints ---
+def user_token(user: User) -> schemas.TokenResponse:
+    return schemas.TokenResponse(
+        access_token=create_access_token(data={"sub": user.username}),
+        token_type="bearer",
+        username=user.username,
+        role=user.role,
+    )
+
+
+@app.post("/api/v1/auth/register", response_model=schemas.TokenResponse, status_code=201)
+async def register(
+    credentials: schemas.UserRegistration,
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+):
+    username = credentials.username.strip().lower()
+    password = credentials.password.get_secret_value()
+    if not re.fullmatch(r"[a-z0-9_.-]{3,32}", username):
+        raise HTTPException(status_code=422, detail="invalid_username")
+    if len(password) < 15 or len(password.encode("utf-8")) > 72:
+        raise HTTPException(status_code=422, detail="invalid_password")
+
+    existing = await session.scalar(select(User.id).where(func.lower(User.username) == username).limit(1))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="username_taken")
+
+    hashed = await run_in_threadpool(get_password_hash, password)
+    statement = (
+        insert(User)
+        .values(username=username, hashed_password=hashed, role="user", is_active=True)
+        .on_conflict_do_nothing(index_elements=[User.username])
+        .returning(User)
+    )
+    new_user = (await session.execute(statement)).scalar_one_or_none()
+    if new_user is None:
+        raise HTTPException(status_code=409, detail="username_taken")
+
+    await log_user_activity(session, username, "self_registered", user_id=new_user.id, request=request)
+    return user_token(new_user)
+
+
 @app.post("/api/v1/auth/login", response_model=schemas.TokenResponse)
 async def login(
     credentials: schemas.UserLogin,
     request: Request,
     session: AsyncSession = Depends(get_db_session)
 ):
-    result = await session.execute(select(User).where(User.username == credentials.username))
-    user = result.scalar_one_or_none()
+    username = credentials.username.strip()
+    user = await session.scalar(select(User).where(User.username == username))
+    if user is None and username != username.lower():
+        user = await session.scalar(select(User).where(User.username == username.lower()))
     
     if not user or not verify_password(credentials.password, user.hashed_password):
         await log_user_activity(session, credentials.username, "failed_login", request=request)
@@ -115,13 +166,7 @@ async def login(
         
     await log_user_activity(session, user.username, "login", user_id=user.id, request=request)
     
-    access_token = create_access_token(data={"sub": user.username})
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "username": user.username,
-        "role": user.role
-    }
+    return user_token(user)
 
 @app.get("/api/v1/auth/me", response_model=schemas.UserResponse)
 async def get_me(current_user: User = Depends(get_current_user)):

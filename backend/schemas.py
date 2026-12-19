@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, SecretStr
 from typing import List, Optional, Any
 from datetime import datetime
 
@@ -80,6 +80,12 @@ class PaginatedTenders(BaseModel):
 class UserLogin(BaseModel):
     username: str
     password: str
+
+class UserRegistration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str
+    password: SecretStr
 
 class TokenResponse(BaseModel):
     access_token: str

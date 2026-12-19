@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from typing import List, Optional, Any
+from typing import List, Optional, Any, Literal
 from datetime import datetime
 
 class OrganizationOption(BaseModel):
@@ -88,10 +88,17 @@ class UserRegistration(BaseModel):
     password: SecretStr
 
 class RiskPageRequest(BaseModel):
+    queue: Literal["signals", "high", "ai", "sample", "uncertain", "expert"] = "signals"
     page: int = Field(default=1, ge=1)
     query: str = Field(default="", max_length=160)
     rule: str = Field(default="", max_length=40)
     saved_ids: list[int] | None = Field(default=None, max_length=10000)
+
+
+class RiskDecisionInput(BaseModel):
+    record_id: int = Field(gt=0)
+    outcome: Literal["open", "clear", "insufficient", "suspicious", "confirmed"]
+    note: str = Field(max_length=4000)
 
 class TokenResponse(BaseModel):
     access_token: str

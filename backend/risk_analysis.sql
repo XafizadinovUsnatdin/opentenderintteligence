@@ -147,6 +147,27 @@ method_summary AS (
     FROM awarded GROUP BY method
 )
 SELECT jsonb_build_object(
+    'cohort', (
+        SELECT coalesce(jsonb_agg(item), '[]') FROM (
+        SELECT jsonb_build_array(a.record_id, a.buyer, a.supplier,
+            e.deal_day, a.contract_cost, a.participants, a.method, a.start_cost,
+            a.advance, extract(epoch from (a.closes_at - a.opens_at))/3600,
+            e.product, false) AS item
+        FROM awarded a JOIN etender_rows e ON a.record_id = e.id
+        WHERE e.currency = 'UZS' AND e.deal_day IS NOT NULL AND a.contract_cost > 0
+        UNION ALL
+        SELECT jsonb_build_array(min(id),min(buyer),min(supplier),min(deal_day),
+            min(lot_cost),min(participants_count),min(method),min(start_cost),
+            CASE WHEN count(DISTINCT advance_payment_perc)=1 THEN min(advance_payment_perc) END,
+            NULL,NULL,true)
+        FROM etender_rows
+        WHERE status='Шартнома бекор қилинган' AND currency='UZS'
+          AND buyer ~ '^[0-9]{9}$' AND supplier ~ '^[0-9]{9}$'
+          AND method IN ('Tender', 'Eng yaxshi takliflarni tanlash') AND deal_day IS NOT NULL
+        GROUP BY lot_id
+        HAVING count(DISTINCT (buyer,supplier,method,deal_id,lot_cost,deal_day))=1
+        ) sample
+    ),
     'methods', (SELECT coalesce(jsonb_agg(to_jsonb(method_summary) ORDER BY method), '[]') FROM method_summary),
     'related', (
         SELECT coalesce(jsonb_object_agg(e.id, jsonb_build_object(

@@ -2,6 +2,20 @@ from datetime import datetime
 from sqlalchemy import BigInteger, DateTime, ForeignKey, String, Boolean, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from models.tender import Base, ReprMixin
+from sqlalchemy import JSON, Text
+
+
+class RiskDecision(Base):
+    """Append-only expert decisions. Freeze feature values at review time."""
+    __tablename__ = "risk_decisions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    record_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    reviewer: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    outcome: Mapped[str] = mapped_column(String(24))
+    note: Mapped[str] = mapped_column(Text)
+    features: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 class User(Base, ReprMixin):
     __tablename__ = "users"

@@ -7,4 +7,9 @@ sqlalchemy>=2.0.30
 openai
 pyjwt==2.8.0
 bcrypt==4.1.2
+numpy>=1.26,<3
+scikit-learn>=1.5,<2
+networkx>=3.2,<4
+xgboost>=2,<4
+catboost>=1.2.7,<2
 

@@ -28,6 +28,8 @@ from auth import (
     get_current_active_admin,
 )
 from models.user import User, UserActivityLog
+from models.user import RiskDecision
+from risk_models import vector
 from models.tender import TenderSyncState, TenderEvidence
 
 
@@ -503,20 +505,50 @@ async def get_risk_analysis(
     snapshot = await risk_snapshot(wait=True)
     if snapshot is None:
         raise HTTPException(503, "Risk analysis is temporarily unavailable.")
-    return snapshot
+    return {k: v for k,v in snapshot.items() if k != "_state"}
 
 
 @app.post("/api/v1/risk-analysis/page")
 async def get_risk_analysis_page(
     filters: schemas.RiskPageRequest,
     current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
 ):
     snapshot = await risk_snapshot()
     if snapshot is None:
         if risk_refresh_failed():
             raise HTTPException(503, "Risk analysis is temporarily unavailable.")
         return JSONResponse({"status": "preparing"}, status_code=202)
-    return await run_in_threadpool(risk_page, snapshot, filters.page, filters.query, filters.rule, filters.saved_ids)
+    admin = current_user.role == "admin"
+    if filters.queue == "expert" and not admin:
+        raise HTTPException(403, "Administrator required")
+    result = await run_in_threadpool(risk_page, snapshot, filters.page, filters.query, filters.rule,
+                                     filters.saved_ids, filters.queue, admin)
+    if admin and snapshot.get("_state"):
+        items = {item["id"]:item for item in result["lots"]}
+        if items:
+            rows = await session.scalars(select(RiskDecision).where(RiskDecision.record_id.in_(items))
+                        .distinct(RiskDecision.record_id).order_by(RiskDecision.record_id,RiskDecision.id.desc()))
+            for row in rows:
+                items[row.record_id]["decision"] = {"outcome":row.outcome,"note":row.note}
+    return result
+
+
+@app.post("/api/v1/risk-analysis/decision")
+async def save_decision(body: schemas.RiskDecisionInput, admin: User = Depends(get_current_active_admin),
+                        session: AsyncSession = Depends(get_db_session)):
+    snapshot = await risk_snapshot()
+    state = (snapshot or {}).get("_state")
+    if not state or body.record_id not in state["all"]:
+        raise HTTPException(409, "Reload the assessment before reviewing")
+    if body.outcome != "open" and len(body.note.strip()) < 10:
+        raise HTTPException(422, "Document the basis for your decision")
+    row = state["index"].get(body.record_id)
+    session.add(RiskDecision(record_id=body.record_id, reviewer=admin.id,
+                note=body.note.strip(), outcome=body.outcome, features=vector(row) if row else {}))
+    await session.commit()
+    state["reviewed"].add(body.record_id)
+    return {"saved": True}
 
 
 @app.get("/api/v1/organizations", response_model=list[schemas.OrganizationOption])

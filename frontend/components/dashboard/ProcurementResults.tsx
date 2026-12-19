@@ -35,7 +35,8 @@ export function DashboardResults({ scope = allOrganizations, view }: { scope?: S
 
   // Tenders table state
   const [tenders, setTenders] = useState<any[]>([]);
-  const [totalItems, setTotalItems] = useState(0);
+  const [recordCount, setRecordCount] = useState<{ filters: object; value: number } | null>(null);
+  const [hasNextPage, setHasNextPage] = useState(false);
   const [page, setPage] = useState(1);
   const pageSize = 20;
   const [isTableLoading, setIsTableLoading] = useState(true);
@@ -132,6 +133,19 @@ export function DashboardResults({ scope = allOrganizations, view }: { scope?: S
     filter_end_date: filterEndDate,
     years,
   }), [scope, source, type, searchQuery, startDate, endDate, dealStatus, paymentStatus, filterEndDate, years]);
+  const totalItems = recordCount?.filters === listFilters ? recordCount.value : null;
+
+  useEffect(() => {
+    if (view !== 'records') return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      const data = await fetchTenders({ ...listFilters, count_mode: 'only' }, controller.signal);
+      if (!controller.signal.aborted && !data.error && typeof data.total === 'number') {
+        setRecordCount({ filters: listFilters, value: data.total });
+      }
+    }, listFilters.q ? 450 : 200);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [listFilters, view]);
 
   useEffect(() => {
     if (view !== 'records') return;
@@ -139,10 +153,10 @@ export function DashboardResults({ scope = allOrganizations, view }: { scope?: S
     setIsTableLoading(true);
     setTableError('');
     const timer = setTimeout(() => {
-      fetchTenders({ ...listFilters, page, page_size: pageSize }, controller.signal).then((data) => {
+      fetchTenders({ ...listFilters, page, page_size: pageSize, count_mode: 'skip' }, controller.signal).then((data) => {
         if (controller.signal.aborted) return;
         setTenders(data.items || []);
-        setTotalItems(data.total ?? 0);
+        setHasNextPage(data.has_next === true);
         setTableError(data.error ? 'Xaridlar ro‘yxatini yuklab bo‘lmadi.' : '');
         setIsTableLoading(false);
       });
@@ -226,13 +240,15 @@ export function DashboardResults({ scope = allOrganizations, view }: { scope?: S
   const handleExportAll = async () => {
     const batchSize = 2000;
     const records = [];
-    for (let exportPage = 1; exportPage <= Math.ceil(totalItems / batchSize); exportPage++) {
-      const data = await fetchTenders({ ...listFilters, page: exportPage, page_size: batchSize });
+    let hasNext = true;
+    for (let exportPage = 1; hasNext; exportPage++) {
+      const data = await fetchTenders({ ...listFilters, page: exportPage, page_size: batchSize, count_mode: 'skip' });
       if (data.error) {
         setTableError('Eksportni yakunlab bo‘lmadi.');
         throw new Error('Could not export all filtered records');
       }
       records.push(...data.items);
+      hasNext = data.has_next === true;
     }
     return records;
   };
@@ -528,11 +544,11 @@ export function DashboardResults({ scope = allOrganizations, view }: { scope?: S
         />
 
         <div className="mt-6" aria-busy={isTableLoading}>
-          {isTableLoading && totalItems === 0 ? (
+          {isTableLoading && tenders.length === 0 ? (
             <p role="status" className="py-8 text-center text-sm text-muted-foreground">{copy("Xaridlar yuklanmoqda…", "Loading procurement records…", "Загрузка закупок…")}</p>
           ) : tableError && tenders.length === 0 ? (
             <p role="alert" className="py-8 text-center text-sm text-red-500">{copy('So‘rovni bajarib bo‘lmadi.', 'Could not complete the request.', 'Не удалось выполнить запрос.')}</p>
-          ) : totalItems === 0 ? (
+          ) : tenders.length === 0 && page === 1 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">{copy("Ushbu filtrlar bo‘yicha xarid topilmadi.", "No purchases match these filters.", "По этим фильтрам закупки не найдены.")}</p>
           ) : (
             <div inert={isTableLoading} className={isTableLoading ? 'opacity-60' : ''}>
@@ -540,6 +556,7 @@ export function DashboardResults({ scope = allOrganizations, view }: { scope?: S
               <TendersTable
                 tenders={tenders}
                 total={totalItems}
+                hasNext={hasNextPage}
                 currentPage={page}
                 pageSize={pageSize}
                 onPageChange={setPage}

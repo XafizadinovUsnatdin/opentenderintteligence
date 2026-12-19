@@ -71,7 +71,7 @@ class TenderEvidenceResponse(BaseModel):
 
 class PaginatedTenders(BaseModel):
     items: List[TenderEvidenceResponse]
-    total: int
+    total: int | None
     page: int
     page_size: int
     has_next: bool

@@ -2,7 +2,7 @@ import time
 import asyncio
 from typing import Any, Dict, List, Literal, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, case, and_, or_, desc, cast, BigInteger, String, text
+from sqlalchemy import select, func, case, and_, or_, desc, cast, BigInteger, String, text, literal_column
 from sqlalchemy.orm import aliased
 from datetime import datetime
 
@@ -10,6 +10,16 @@ from models.tender import TenderEvidence
 
 _stats_cache = {}
 CACHE_TTL_SECONDS = 300
+
+REGISTRY_SEARCH_FIELDS = (
+    TenderEvidence.lot_display_no, TenderEvidence.product_name, TenderEvidence.customer_name,
+    TenderEvidence.customer_inn, TenderEvidence.condition, TenderEvidence.category_name,
+    TenderEvidence.product_code, TenderEvidence.contract_number,
+)
+# Use the same immutable expression as the GIN index in migration 002.
+REGISTRY_SEARCH_TEXT = literal_column(" || ' ' || ".join(
+    f"coalesce(tender_evidences.{column.key}, '')" for column in REGISTRY_SEARCH_FIELDS
+), type_=String())
 
 
 def append_status_filter(filters, column, legacy_value, values):
@@ -305,6 +315,7 @@ async def get_tenders(
     years: Optional[str] = None,
     deal_status_values: list[str] | None = None,
     payment_status_values: list[str] | None = None,
+    count_mode: Literal["full", "skip", "only"] = "full",
 ) -> Dict[str, Any]:
     offset = (page - 1) * page_size
     filters = []
@@ -340,7 +351,7 @@ async def get_tenders(
             TenderEvidence.customer_inn == participant_inn,
             TenderEvidence.provider_inn == participant_inn
         ))
-    deal_day = func.left(cast(TenderEvidence.deal_date, String), 10)
+    deal_day = func.left(cast(TenderEvidence.deal_date, String), literal_column("10"))
     if start_date and start_date.strip():
         filters.append(deal_day >= start_date.strip())
     if end_date and end_date.strip():
@@ -350,20 +361,16 @@ async def get_tenders(
         tokens = [t.strip() for t in search_query.split() if t.strip()]
         token_filters = []
         for t in tokens:
-            variants = transliterate_uzbek(t)
+            variants = dict.fromkeys(transliterate_uzbek(t))
             variant_filters = []
             for v in variants:
                 sq = f"%{v}%"
-                variant_filters.append(or_(
-                    TenderEvidence.lot_display_no.ilike(sq),
-                    TenderEvidence.product_name.ilike(sq),
-                    TenderEvidence.customer_name.ilike(sq),
-                    TenderEvidence.customer_inn.ilike(sq),
-                    TenderEvidence.condition.ilike(sq),
-                    TenderEvidence.category_name.ilike(sq),
-                    TenderEvidence.product_code.ilike(sq),
-                    TenderEvidence.contract_number.ilike(sq)
-                ))
+                exact = or_(*(column.ilike(sq) for column in REGISTRY_SEARCH_FIELDS))
+                # Recheck each field to preserve the old matching semantics.
+                # An escaped final '%' can make an otherwise unanchored pattern anchored.
+                if len(v) >= 3 and chr(92) not in v:
+                    exact = and_(REGISTRY_SEARCH_TEXT.ilike(sq), exact)
+                variant_filters.append(exact)
             token_filters.append(or_(*variant_filters))
         if token_filters:
             filters.append(and_(*token_filters))
@@ -371,7 +378,9 @@ async def get_tenders(
     base_condition = and_(*filters) if filters else and_(True)
 
     q_count = select(func.count()).select_from(TenderEvidence).where(base_condition)
-    total = await session.scalar(q_count)
+    if count_mode == "only":
+        total = await session.scalar(q_count)
+        return {"items": [], "total": total, "page": page, "page_size": page_size, "has_next": False}
 
     newest_first = (TenderEvidence.ingested_at.desc().nullslast(), TenderEvidence.id.desc())
     # Paginate IDs before selecting large payloads and derived view fields.
@@ -380,26 +389,35 @@ async def get_tenders(
         .where(base_condition)
         .order_by(*newest_first)
         .offset(offset)
-        .limit(page_size)
+        .limit(page_size + 1 if count_mode == "skip" else page_size)
         .subquery()
     )
     q_data = select(TenderEvidence).join(page_ids, TenderEvidence.id == page_ids.c.id).order_by(*newest_first)
     res_data = await session.execute(q_data)
     
     items = []
-    for r in res_data.scalars():
+    rows = res_data.scalars().all()
+    for r in rows[:page_size]:
         d = {c.name: getattr(r, c.name) for c in r.__table__.columns}
         for k, v in d.items():
             if isinstance(v, datetime) or hasattr(v, 'isoformat'):
                 d[k] = str(v)
         items.append(d)
 
+    total = None
+    has_next = len(rows) > page_size
+    if count_mode == "full":
+        if len(items) < page_size and (items or page == 1):
+            total = offset + len(items)
+        else:
+            total = await session.scalar(q_count)
+        has_next = offset + len(items) < total
     return {
         "items": items,
-        "total": total or 0,
+        "total": total,
         "page": page,
         "page_size": page_size,
-        "has_next": (offset + len(items)) < (total or 0)
+        "has_next": has_next,
     }
 
 async def get_tender_by_id(session: AsyncSession, tender_id: int) -> Optional[Dict[str, Any]]:

@@ -9,7 +9,8 @@ import { formatPurchasePrice as formatPrice, getSourceDisplayLabel } from '../..
 
 interface TendersTableProps {
   tenders: any[];
-  total: number;
+  total: number | null;
+  hasNext?: boolean;
   currentPage: number;
   pageSize: number;
   onPageChange: (page: number) => void;
@@ -335,13 +336,14 @@ const exportToCSV = (tenders: any[], visibleCols: Record<string, boolean>, colum
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-export function TendersTable({ tenders, total, currentPage, pageSize, onPageChange, onRowClick, onExportAll }: TendersTableProps) {
+export function TendersTable({ tenders, total, hasNext, currentPage, pageSize, onPageChange, onRowClick, onExportAll }: TendersTableProps) {
   const { copy, language } = useLanguage();
   const columns = TABLE_COLUMNS.map(({ id, labels: [uz, en, ru] }) => ({ id, label: copy(uz, en, ru) }));
-  const totalPages = Math.ceil(total / (pageSize || 1)) || 1;
+  const totalPages = total === null ? null : Math.max(1, Math.ceil(total / pageSize));
+  const canGoNext = hasNext ?? (totalPages !== null && currentPage < totalPages);
 
   const handlePrevious = () => onPageChange(Math.max(currentPage - 1, 1));
-  const handleNext = () => onPageChange(Math.min(currentPage + 1, totalPages));
+  const handleNext = () => { if (canGoNext) onPageChange(currentPage + 1); };
 
   const [visibleCols, setVisibleCols] = useState<Record<string, boolean>>(
     Object.fromEntries(TABLE_COLUMNS.map(col => [col.id, DEFAULT_COLUMNS.has(col.id)]))
@@ -681,7 +683,8 @@ export function TendersTable({ tenders, total, currentPage, pageSize, onPageChan
       {/* Pagination */}
       <div className="flex items-center justify-between px-6 py-4 border-t border-white/10 bg-white/5 dark:bg-black/20">
         <p className="text-sm text-muted-foreground">
-          {total.toLocaleString(language)} {copy('yozuv', 'records', 'записей')} · {copy('Sahifa', 'Page', 'Страница')} {currentPage} / {totalPages}
+          {total !== null && <>{total.toLocaleString(language)} {copy('yozuv', 'records', 'записей')} · </>}
+          {copy('Sahifa', 'Page', 'Страница')} {currentPage}{totalPages !== null && ` / ${totalPages}`}
         </p>
         <div className="flex items-center gap-2">
           <button
@@ -696,7 +699,7 @@ export function TendersTable({ tenders, total, currentPage, pageSize, onPageChan
           <button
             aria-label={copy("Keyingi sahifa", "Next page", "Следующая страница")}
             onClick={handleNext}
-            disabled={currentPage === totalPages || tenders.length === 0}
+            disabled={!canGoNext || tenders.length === 0}
             className="p-2 hover:bg-white/10 dark:hover:bg-white/5 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             <ChevronRight size={18} />

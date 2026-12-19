@@ -639,6 +639,7 @@ async def get_tenders(
     payment_status_values: list[str] | None = Query(None),
     filter_end_date: Optional[str] = Query(None),
     years: Optional[str] = Query(None, description="Comma-separated years"),
+    count_mode: Literal["full", "skip", "only"] = Query("full"),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session)
 ):
@@ -659,7 +660,8 @@ async def get_tenders(
         deal_status_values=deal_status_values,
         payment_status_values=payment_status_values,
         filter_end_date=filter_end_date,
-        years=years
+        years=years,
+        count_mode=count_mode,
     )
 
 @app.get("/api/v1/tenders/{tender_id}", response_model=schemas.TenderEvidenceResponse)

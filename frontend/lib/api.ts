@@ -74,6 +74,7 @@ export async function fetchPaymentStatuses(scope: Pick<FetchStatsParams, 'custom
 }
 
 export interface FetchTendersParams {
+  count_mode?: 'full' | 'skip' | 'only';
   page?: number;
   page_size?: number;
   source_name?: string;
@@ -217,6 +218,7 @@ export async function fetchTenders(params: FetchTendersParams, signal?: AbortSig
     const searchParams = new URLSearchParams();
     if (params.page) searchParams.append('page', params.page.toString());
     if (params.page_size) searchParams.append('page_size', params.page_size.toString());
+    if (params.count_mode) searchParams.set('count_mode', params.count_mode);
     if (params.source_name && params.source_name !== 'all') searchParams.append('source_name', params.source_name);
     if (params.procedure_type && params.procedure_type !== 'all') searchParams.append('procedure_type', params.procedure_type);
     if (params.q) searchParams.append('q', params.q);

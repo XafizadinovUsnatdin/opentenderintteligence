@@ -29,6 +29,9 @@ interface FilterSectionProps {
   paymentStatusValue?: string;
   onPaymentStatusChange?: (val: string) => void;
   paymentStatusOptions?: string[];
+  onOpenPaymentStatuses?: () => void;
+  paymentStatusesLoading?: boolean;
+  paymentStatusesFailed?: boolean;
   filterEndDate?: string;
   onFilterEndDateChange?: (val: string) => void;
   yearsValue?: string;
@@ -42,7 +45,8 @@ export function FilterSection({
   startDate = '', endDate = '', onStartDateChange, onEndDateChange,
   onClearFilters,
   dealStatusValue = 'all', onDealStatusChange, dealStatusOptions = [],
-  paymentStatusValue = 'all', onPaymentStatusChange, paymentStatusOptions = [],
+  paymentStatusValue = 'all', onPaymentStatusChange, paymentStatusOptions = [], onOpenPaymentStatuses,
+  paymentStatusesLoading, paymentStatusesFailed,
   filterEndDate = '', onFilterEndDateChange,
   yearsValue = 'all', yearOptions = [], onYearsChange
 }: FilterSectionProps) {
@@ -353,7 +357,10 @@ export function FilterSection({
         <div className="relative w-full md:w-[240px] dropdown-container">
           <button
             type="button"
-            onClick={() => setActiveDropdown(activeDropdown === 'paymentStatus' ? null : 'paymentStatus')}
+            onClick={() => {
+              if (activeDropdown !== 'paymentStatus') onOpenPaymentStatuses?.();
+              setActiveDropdown(activeDropdown === 'paymentStatus' ? null : 'paymentStatus');
+            }}
             className="flex items-center gap-2 px-3 py-2 bg-white/50 dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-lg text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all cursor-pointer w-full"
           >
             <span className="truncate flex-1 text-left">{getPaymentStatusLabel()}</span>
@@ -374,6 +381,8 @@ export function FilterSection({
               
               <hr className="my-1 border-black/5 dark:border-white/5" />
               
+              {paymentStatusesLoading && <p role="status" className="px-2 py-2 text-xs text-muted-foreground">{copy('Holatlar yuklanmoqda…', 'Loading statuses…', 'Загрузка статусов…')}</p>}
+              {paymentStatusesFailed && <button type="button" onClick={onOpenPaymentStatuses} className="px-2 py-2 text-xs text-destructive">{copy('Qayta urinish', 'Retry', 'Повторить')}</button>}
               {paymentStatusOptions.map((opt) => (
                 <label key={opt} className="flex items-center gap-2 px-3 py-1.5 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer text-sm text-foreground">
                   <input

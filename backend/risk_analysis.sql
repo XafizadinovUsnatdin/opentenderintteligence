@@ -1,8 +1,8 @@
 WITH etender_rows AS MATERIALIZED (
     SELECT id, lot_id, btrim(customer_inn) AS buyer, btrim(provider_inn) AS supplier,
-           raw_payload_json::jsonb ->> 'type_name' AS method,
-           raw_payload_json::jsonb ->> 'deal_id' AS deal_id,
-           raw_payload_json::jsonb ->> 'deal_cost' AS lot_cost,
+           payload.value ->> 'type_name' AS method,
+           payload.value ->> 'deal_id' AS deal_id,
+           payload.value ->> 'deal_cost' AS lot_cost,
            lower(btrim(regexp_replace(coalesce(product_name, ''), '\s+', ' ', 'g'))) AS product,
            CASE WHEN pg_input_is_valid(left(deal_date, 10), 'date')
                 THEN left(deal_date, 10)::date END AS deal_day,
@@ -13,6 +13,15 @@ WITH etender_rows AS MATERIALIZED (
            deal_status_name AS status, participants_count, start_cost,
            upper(btrim(currency)) AS currency, advance_payment_perc
     FROM tender_evidences
+    -- PostgreSQL jsonb rejects an escaped NUL even in an unrelated field.
+    -- Preserve literal backslash sequences and the other source fields.
+    CROSS JOIN LATERAL (
+        SELECT CASE WHEN strpos(raw_payload_json::text, $escape$\u$escape$) = 0
+                    THEN raw_payload_json::jsonb
+                    WHEN pg_input_is_valid(clean, 'jsonb') THEN clean::jsonb END AS value
+        FROM (SELECT regexp_replace(raw_payload_json::text, $nul$(?<!\\)((?:\\\\)*)\\u0000$nul$, $backref$\1$backref$, 'g') AS clean) raw
+        OFFSET 0
+    ) payload
     WHERE source_name = 'etender.uzex.uz' AND nullif(btrim(lot_id), '') IS NOT NULL
 ),
 awarded AS MATERIALIZED (
@@ -34,24 +43,15 @@ awarded AS MATERIALIZED (
        AND count(DISTINCT lot_cost) = 1 AND count(DISTINCT start_cost) = 1
        AND count(DISTINCT opens_at) = 1 AND count(DISTINCT closes_at) = 1
 ),
-buyer_totals AS (
-    SELECT buyer, method, count(*) AS awards
-    FROM awarded
-    GROUP BY buyer, method
-    HAVING count(*) >= 10
-),
-supplier_totals AS (
-    SELECT buyer, supplier, method, count(*) AS wins
-    FROM awarded
-    GROUP BY buyer, supplier, method
-),
 concentration AS (
-    SELECT a.record_id, 'supplier_concentration' AS rule,
-           jsonb_build_object('wins', s.wins, 'awards', b.awards) AS facts
-    FROM awarded a
-    JOIN buyer_totals b USING (buyer, method)
-    JOIN supplier_totals s USING (buyer, supplier, method)
-    WHERE s.wins * 10 >= b.awards * 7
+    SELECT record_id, 'supplier_concentration' AS rule,
+           jsonb_build_object('wins', wins, 'awards', awards) AS facts
+    FROM (
+        SELECT record_id, count(*) OVER (PARTITION BY buyer, method) AS awards,
+               count(*) OVER (PARTITION BY buyer, method, supplier) AS wins
+        FROM awarded
+    ) totals
+    WHERE awards >= 10 AND wins * 10 >= awards * 7
 ),
 product_sets AS MATERIALIZED (
     SELECT min(id) AS record_id, lot_id, max(buyer) AS buyer, max(method) AS method,
@@ -163,8 +163,8 @@ SELECT jsonb_build_object(
                 'buyer_stir', e.customer_inn, 'supplier_stir', e.provider_inn, 'date', left(e.deal_date, 10),
                 'status', e.deal_status_name, 'method', a.method, 'participants', coalesce(a.participants, e.participants_count),
                 'amount', CASE WHEN e.source_name = 'etender.uzex.uz'
-                    THEN CASE WHEN pg_input_is_valid(e.raw_payload_json::jsonb ->> 'deal_cost', 'numeric')
-                         THEN (e.raw_payload_json::jsonb ->> 'deal_cost')::numeric END
+                    THEN CASE WHEN pg_input_is_valid(normalized.lot_cost, 'numeric')
+                         THEN normalized.lot_cost::numeric END
                     ELSE e.deal_cost END,
                 'currency', e.currency, 'contract_url', e.contract_file_path,
                 'protocol_url', e.additional_protocol_file_path, 'reasons', f.reasons
@@ -172,5 +172,6 @@ SELECT jsonb_build_object(
         FROM flagged f
         JOIN tender_evidences e ON e.id = f.record_id
         LEFT JOIN awarded a ON a.record_id = e.id
+        LEFT JOIN etender_rows normalized ON normalized.id = e.id
     )
 ) AS analysis

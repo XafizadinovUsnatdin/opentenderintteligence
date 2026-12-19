@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from typing import List, Optional, Any
 from datetime import datetime
 
@@ -8,17 +8,17 @@ class OrganizationOption(BaseModel):
 
 
 class TenderStats(BaseModel):
-    total_count: int
+    total_count: int = 0
     customer_count: int = 0
     provider_count: int = 0
-    total_cost: float
+    total_cost: float = 0.0
     total_start_cost: Optional[float] = 0.0
-    sources_distribution: list[dict[str, Any]]
-    categories_distribution: list[dict[str, Any]]
-    regions_distribution: list[dict[str, Any]]
-    top_providers: list[dict[str, Any]]
-    top_customers: list[dict[str, Any]]
-    top_products: list[dict[str, Any]]
+    sources_distribution: list[dict[str, Any]] = []
+    categories_distribution: list[dict[str, Any]] = []
+    regions_distribution: list[dict[str, Any]] = []
+    top_providers: list[dict[str, Any]] = []
+    top_customers: list[dict[str, Any]] = []
+    top_products: list[dict[str, Any]] = []
     years_distribution: list[dict[str, Any]] = []
     deal_status_distribution: list[dict[str, Any]] = []
     payment_status_distribution: list[dict[str, Any]] = []
@@ -86,6 +86,12 @@ class UserRegistration(BaseModel):
 
     username: str
     password: SecretStr
+
+class RiskPageRequest(BaseModel):
+    page: int = Field(default=1, ge=1)
+    query: str = Field(default="", max_length=160)
+    rule: str = Field(default="", max_length=40)
+    saved_ids: list[int] | None = Field(default=None, max_length=10000)
 
 class TokenResponse(BaseModel):
     access_token: str

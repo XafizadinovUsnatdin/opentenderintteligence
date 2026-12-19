@@ -27,16 +27,29 @@ export default function RiskAnalysisPage() {
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [reviews, setReviews] = useState<Record<string, Review>>({});
+  const [loading, setLoading] = useState(true);
   const detailsRef = useRef<HTMLDivElement>(null);
+  const savedIds = useMemo(() => view === 'investigations'
+    ? Object.keys(reviews).map(Number).filter(Number.isSafeInteger)
+    : undefined, [reviews, view]);
+  const activeRule = view === 'monitoring' ? rule : '';
 
   useEffect(() => {
     const controller = new AbortController();
     setFailed(false);
-    fetchRiskAnalysis(controller.signal)
-      .then(result => { if (!controller.signal.aborted) setData(result); })
-      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    return () => controller.abort();
-  }, [attempt]);
+    setLoading(true);
+    const timer = setTimeout(() => {
+      fetchRiskAnalysis({ page, query, rule: activeRule, saved_ids: savedIds }, controller.signal)
+        .then(result => {
+          if (controller.signal.aborted) return;
+          setData(result);
+          setPage(value => Math.min(value, Math.max(1, Math.ceil(result.matches / PAGE_SIZE))));
+        })
+        .catch(() => { if (!controller.signal.aborted) setFailed(true); })
+        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    }, query ? 220 : 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [activeRule, attempt, page, query, savedIds]);
 
   useEffect(() => {
     try {
@@ -51,20 +64,11 @@ export default function RiskAnalysisPage() {
     }
   }, [selectedId]);
 
-  const filtered = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase();
-    return (data?.lots ?? []).filter(lot => {
-      if (view === 'investigations' && !reviews[String(lot.id)]) return false;
-      if (view === 'monitoring' && rule && !lot.reasons.some(reason => reason.code === rule)) return false;
-      return !term || [lot.lot, lot.product, lot.buyer, lot.supplier, lot.source, lot.buyer_stir, lot.supplier_stir]
-        .some(value => value?.toLocaleLowerCase().includes(term));
-    }).sort((a, b) => b.score - a.score);
-  }, [data, query, reviews, rule, view]);
-
   const selected = data?.lots.find(lot => lot.id === selectedId);
   const reviewed = data?.methods.reduce((sum, method) => sum + method.reviewed, 0) ?? 0;
   const single = data?.methods.reduce((sum, method) => sum + method.single_bid, 0) ?? 0;
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const matches = data?.matches ?? 0;
+  const pages = Math.max(1, Math.ceil(matches / PAGE_SIZE));
   const currentPage = Math.min(page, pages);
   const tabs = [
     { id: 'analysis', name: copy('Tender tahlili', 'Tender Analysis', 'Анализ тендеров'), icon: BarChart3 },
@@ -132,7 +136,7 @@ export default function RiskAnalysisPage() {
             {[
               [copy('Baholangan eTender lotlari', 'Reviewed eTender lots', 'Проверенные лоты eTender'), reviewed],
               [copy('Bitta ishtirokchili lotlar', 'Single-participant lots', 'Лоты с одним участником'), single],
-              [copy('Signal chiqqan lotlar', 'Lots with signals', 'Лоты с сигналами'), data.lots.length],
+              [copy('Signal chiqqan lotlar', 'Lots with signals', 'Лоты с сигналами'), data.total],
               [copy('Saqlangan tekshiruvlar', 'Saved reviews', 'Сохранённые проверки'), Object.keys(reviews).length],
             ].map(([label, value]) => (
               <div key={label} className="rounded-xl border border-border bg-card p-4 sm:p-5">
@@ -182,7 +186,7 @@ export default function RiskAnalysisPage() {
             </div>
           ) : (
             <div className={`grid items-start gap-4 ${selected ? 'lg:grid-cols-[minmax(0,1fr)_minmax(19rem,26rem)]' : ''}`}>
-              <section aria-labelledby="risk-list-title" className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
+              <section aria-labelledby="risk-list-title" aria-busy={loading} className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
                 <h2 id="risk-list-title" className="text-lg font-semibold">
                   {view === 'investigations'
                     ? copy('Saqlangan ish jildlari', 'Saved cases', 'Сохранённые дела')
@@ -191,19 +195,21 @@ export default function RiskAnalysisPage() {
                 <div className="mt-4 flex flex-wrap gap-3">
                   <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-input bg-background px-3">
                     <Search size={16} className="shrink-0 text-muted-foreground" />
-                    <input type="search" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }}
+                    <input type="search" maxLength={160} value={query} onChange={event => { setQuery(event.target.value); setPage(1); setSelectedId(null); }}
                       aria-label={copy('Lot, tashkilot yoki STIR', 'Lot, organization or tax ID', 'Лот, организация или ИНН')}
                       placeholder={copy('Lot, tashkilot yoki STIR', 'Lot, organization or tax ID', 'Лот, организация или ИНН')}
                       className="h-10 w-full min-w-0 bg-transparent text-sm outline-none" />
                   </label>
-                  {view === 'monitoring' && <select value={rule} onChange={event => { setRule(event.target.value); setPage(1); }}
+                  {view === 'monitoring' && <select value={rule} onChange={event => { setRule(event.target.value); setPage(1); setSelectedId(null); }}
                     aria-label={copy('Signal turi', 'Signal type', 'Тип сигнала')}
                     className="h-10 max-w-full rounded-lg border border-input bg-background px-2 text-sm">
                     <option value="">{copy('Barcha signallar', 'All signals', 'Все сигналы')}</option>
                     {data.rules.map(item => <option value={item.code} key={item.code}>{riskTitle(item.code, copy)}</option>)}
                   </select>}
                 </div>
-                {filtered.length === 0 ? (
+                {loading ? (
+                  <p role="status" className="py-10 text-center text-sm text-muted-foreground">{copy('Lotlar yuklanmoqda…', 'Loading lots…', 'Загрузка лотов…')}</p>
+                ) : data.lots.length === 0 ? (
                   <p className="py-10 text-center text-sm text-muted-foreground">
                     {view === 'investigations' && !Object.keys(reviews).length
                       ? copy('Risk monitoringidan lotni ochib, ish jildiga saqlang.', 'Open a lot from Risk Monitoring and save it here.', 'Откройте лот в разделе мониторинга и сохраните его для проверки.')
@@ -211,7 +217,7 @@ export default function RiskAnalysisPage() {
                   </p>
                 ) : (
                   <ul className="mt-3 divide-y divide-border">
-                    {filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map(lot => (
+                    {data.lots.map(lot => (
                       <li key={lot.id} className="flex min-w-0 items-start gap-2 py-2">
                         <button type="button" aria-pressed={selectedId === lot.id} onClick={() => setSelectedId(lot.id)}
                           className={`min-w-0 flex-1 rounded-lg p-2 text-left hover:bg-muted ${selectedId === lot.id ? 'bg-muted' : ''}`}>
@@ -235,12 +241,12 @@ export default function RiskAnalysisPage() {
                   </ul>
                 )}
                 <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm text-muted-foreground">
-                  <span>{filtered.length.toLocaleString(language)} {copy('ta lot', 'lots', 'лотов')} · {currentPage} / {pages}</span>
+                  <span>{matches.toLocaleString(language)} {copy('ta lot', 'lots', 'лотов')} · {currentPage} / {pages}</span>
                   <div className="flex gap-1">
-                    <button type="button" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}
+                    <button type="button" disabled={loading || currentPage <= 1} onClick={() => { setPage(currentPage - 1); setSelectedId(null); }}
                       aria-label={copy('Oldingi sahifa', 'Previous page', 'Предыдущая страница')}
                       className="rounded-lg p-2 hover:bg-muted disabled:opacity-40"><ChevronLeft size={17} /></button>
-                    <button type="button" disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)}
+                    <button type="button" disabled={loading || currentPage >= pages} onClick={() => { setPage(currentPage + 1); setSelectedId(null); }}
                       aria-label={copy('Keyingi sahifa', 'Next page', 'Следующая страница')}
                       className="rounded-lg p-2 hover:bg-muted disabled:opacity-40"><ChevronRight size={17} /></button>
                   </div>

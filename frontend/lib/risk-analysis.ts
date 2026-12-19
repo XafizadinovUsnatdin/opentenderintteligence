@@ -40,12 +40,30 @@ export interface RiskAnalysis {
   rules: RiskRule[];
   lots: RiskLot[];
   related: Record<string, { lot: string; url: string | null; date: string | null; source: string }>;
+  total: number;
+  matches: number;
 }
 
-export async function fetchRiskAnalysis(signal: AbortSignal): Promise<RiskAnalysis> {
-  const response = await fetch(`${API_BASE_URL}/risk-analysis`, { headers: getAuthHeaders(), signal });
-  if (!response.ok) throw new Error('Risk analysis request failed');
-  return response.json();
+export async function fetchRiskAnalysis(
+  filters: { page: number; query: string; rule: string; saved_ids?: number[] },
+  signal: AbortSignal,
+): Promise<RiskAnalysis> {
+  while (!signal.aborted) {
+    const response = await fetch(`${API_BASE_URL}/risk-analysis/page`, {
+      method: 'POST',
+      headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(filters),
+      signal,
+    });
+    if (response.status === 202) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      continue;
+    }
+    if (!response.ok) throw new Error('Risk analysis request failed');
+    return response.json();
+  }
+  signal.throwIfAborted();
+  throw new Error('Risk analysis request was cancelled');
 }
 
 export function publicLink(value?: string | null) {

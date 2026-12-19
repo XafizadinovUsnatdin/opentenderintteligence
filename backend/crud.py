@@ -1,6 +1,6 @@
 import time
 import asyncio
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, case, and_, or_, desc, cast, BigInteger, String, text
 from sqlalchemy.orm import aliased
@@ -17,6 +17,25 @@ def append_status_filter(filters, column, legacy_value, values):
         filters.append(column.in_([value for value in values if value]))
     elif legacy_value and legacy_value != "all":
         filters.append(column.in_([value.strip() for value in legacy_value.split(",")]))
+
+
+def organization_filters(customer_inn, provider_inn, participant_inn):
+    filters = []
+    if customer_inn:
+        filters.append(TenderEvidence.customer_inn == customer_inn)
+    if provider_inn:
+        filters.append(TenderEvidence.provider_inn == provider_inn)
+    if participant_inn:
+        filters.append(or_(TenderEvidence.customer_inn == participant_inn, TenderEvidence.provider_inn == participant_inn))
+    return filters
+
+
+async def list_payment_statuses(session: AsyncSession, customer_inn, provider_inn, participant_inn):
+    scope = organization_filters(customer_inn, provider_inn, participant_inn)
+    column = TenderEvidence.payment_status
+    query = select(column).where(column.is_not(None), *scope).group_by(column).order_by(func.count().desc(), column)
+    return (await session.scalars(query)).all()
+
 
 async def find_organizations(session: AsyncSession, query: str, limit: int, buyers_only: bool = False):
     result = await session.execute(text("""
@@ -57,11 +76,15 @@ async def get_tender_stats(
     payment_status: Optional[str] = None,
     deal_status_values: list[str] | None = None,
     payment_status_values: list[str] | None = None,
+    mode: Literal["full", "overview", "analysis", "providers"] = "full",
 ) -> Dict[str, Any]:
     
     cache_key = (
         customer_inn, provider_inn, participant_inn, top_limit, start_date, end_date,
-        deal_status_name, payment_status, tuple(deal_status_values or ()), tuple(payment_status_values or ()),
+        deal_status_name, payment_status,
+        tuple(deal_status_values) if deal_status_values is not None else None,
+        tuple(payment_status_values) if payment_status_values is not None else None,
+        mode,
     )
     now = time.time()
     if cache_key in _stats_cache:
@@ -69,16 +92,7 @@ async def get_tender_stats(
         if now - cached_time < CACHE_TTL_SECONDS:
             return cached_val
 
-    filters = []
-    if customer_inn:
-        filters.append(TenderEvidence.customer_inn == customer_inn)
-    if provider_inn:
-        filters.append(TenderEvidence.provider_inn == provider_inn)
-    if participant_inn:
-        filters.append(or_(
-            TenderEvidence.customer_inn == participant_inn,
-            TenderEvidence.provider_inn == participant_inn
-        ))
+    filters = organization_filters(customer_inn, provider_inn, participant_inn)
     deal_day = func.left(cast(TenderEvidence.deal_date, String), 10)
     if start_date and start_date.strip():
         filters.append(deal_day >= start_date.strip())
@@ -93,6 +107,21 @@ async def get_tender_stats(
     usd_condition = func.upper(TenderEvidence.currency).in_(['USD', '$.', '$', 'DOLLAR', 'DOLLARI'])
     deal_cost_uzs = case((usd_condition, TenderEvidence.deal_cost * 12800), else_=TenderEvidence.deal_cost)
     start_cost_uzs = case((usd_condition, TenderEvidence.start_cost * 12800), else_=TenderEvidence.start_cost)
+
+    top_providers = []
+    if mode in ("full", "providers"):
+        q_prov = select(
+            TenderEvidence.provider_name, TenderEvidence.provider_inn, func.count().label("count"), func.sum(deal_cost_uzs),
+        ).where(base_condition, TenderEvidence.provider_name.is_not(None)).group_by(
+            TenderEvidence.provider_name, TenderEvidence.provider_inn,
+        ).order_by(desc("count")).limit(top_limit)
+        res_prov = await session.execute(q_prov)
+        top_providers = [{"name": r[0], "inn": r[1], "count": r[2], "total_value": float(r[3] or 0), "max_lot_id": None}
+                         for r in res_prov.all()]
+        if mode == "providers":
+            result = {"top_providers": top_providers}
+            _stats_cache[cache_key] = (result, now)
+            return result
 
     # Count organizations by STIR within the same scope as the purchase records.
     customer_tax_id = func.btrim(TenderEvidence.customer_inn)
@@ -120,39 +149,25 @@ async def get_tender_stats(
     res_cat = await session.execute(q_cat)
     categories_dist = [{"procedure_type": r[0], "count": r[1]} for r in res_cat.all()]
 
-    # 6. Regions dist
-    q_reg = select(TenderEvidence.region, func.count().label("count")).where(base_condition).group_by(TenderEvidence.region).order_by(desc("count")).limit(10)
-    res_reg = await session.execute(q_reg)
-    regions_dist = [{"region": r[0], "count": r[1]} for r in res_reg.all()]
+    regions_dist = []
+    top_customers = []
+    top_products = []
+    if mode == "full":
+        q_reg = select(TenderEvidence.region, func.count().label("count")).where(base_condition).group_by(TenderEvidence.region).order_by(desc("count")).limit(10)
+        res_reg = await session.execute(q_reg)
+        regions_dist = [{"region": r[0], "count": r[1]} for r in res_reg.all()]
 
-    # 7. Top Providers
-    q_prov = select(
-        TenderEvidence.provider_name.label("name"),
-        TenderEvidence.provider_inn.label("inn"),
-        func.count().label("count"),
-        func.sum(deal_cost_uzs).label("total_value")
-    ).where(and_(base_condition, TenderEvidence.provider_name.is_not(None))).group_by(TenderEvidence.provider_name, TenderEvidence.provider_inn).order_by(desc("count")).limit(top_limit)
-    res_prov = await session.execute(q_prov)
-    top_providers = [{"name": r[0], "inn": r[1], "count": r[2], "total_value": float(r[3] or 0), "max_lot_id": None} for r in res_prov.all()]
+        q_cust = select(TenderEvidence.customer_name, TenderEvidence.customer_inn, func.count().label("count"), func.sum(deal_cost_uzs)).where(
+            base_condition, TenderEvidence.customer_name.is_not(None),
+        ).group_by(TenderEvidence.customer_name, TenderEvidence.customer_inn).order_by(desc("count")).limit(top_limit)
+        res_cust = await session.execute(q_cust)
+        top_customers = [{"name": r[0], "inn": r[1], "count": r[2], "total_value": float(r[3] or 0)} for r in res_cust.all()]
 
-    # 8. Top Customers
-    q_cust = select(
-        TenderEvidence.customer_name.label("name"),
-        TenderEvidence.customer_inn.label("inn"),
-        func.count().label("count"),
-        func.sum(deal_cost_uzs).label("total_value")
-    ).where(and_(base_condition, TenderEvidence.customer_name.is_not(None))).group_by(TenderEvidence.customer_name, TenderEvidence.customer_inn).order_by(desc("count")).limit(top_limit)
-    res_cust = await session.execute(q_cust)
-    top_customers = [{"name": r[0], "inn": r[1], "count": r[2], "total_value": float(r[3] or 0)} for r in res_cust.all()]
-
-    # 9. Top Products
-    q_prod = select(
-        TenderEvidence.product_name.label("name"),
-        func.count().label("count"),
-        func.sum(deal_cost_uzs).label("total_value")
-    ).where(and_(base_condition, TenderEvidence.product_name.is_not(None))).group_by(TenderEvidence.product_name).order_by(desc("count")).limit(top_limit)
-    res_prod = await session.execute(q_prod)
-    top_products = [{"name": r[0], "count": r[1], "total_value": float(r[2] or 0)} for r in res_prod.all()]
+        q_prod = select(TenderEvidence.product_name, func.count().label("count"), func.sum(deal_cost_uzs)).where(
+            base_condition, TenderEvidence.product_name.is_not(None),
+        ).group_by(TenderEvidence.product_name).order_by(desc("count")).limit(top_limit)
+        res_prod = await session.execute(q_prod)
+        top_products = [{"name": r[0], "count": r[1], "total_value": float(r[2] or 0)} for r in res_prod.all()]
 
     # 10. Years dist
     year_expr = func.left(cast(TenderEvidence.deal_date, String), 4)
@@ -173,6 +188,16 @@ async def get_tender_stats(
     res_ds = await session.execute(q_ds)
     deal_status_dist = [{"name": r[0], "count": r[1], "total_value": float(r[2] or 0)} for r in res_ds.all()]
 
+    if mode == "overview":
+        result = {
+            "total_count": total_count, "customer_count": customer_count, "provider_count": provider_count,
+            "total_cost": float(total_cost), "total_start_cost": float(total_start_cost),
+            "sources_distribution": sources_dist, "categories_distribution": categories_dist,
+            "years_distribution": years_dist, "deal_status_distribution": deal_status_dist,
+        }
+        _stats_cache[cache_key] = (result, now)
+        return result
+
     # 12. Payment Status dist
     q_ps = select(
         TenderEvidence.payment_status.label("name"),
@@ -181,6 +206,11 @@ async def get_tender_stats(
     ).where(and_(base_condition, TenderEvidence.payment_status.is_not(None))).group_by(TenderEvidence.payment_status).order_by(desc("count"))
     res_ps = await session.execute(q_ps)
     payment_status_dist = [{"name": r[0], "count": r[1], "total_value": float(r[2] or 0)} for r in res_ps.all()]
+    if mode == "analysis" and len(payment_status_dist) > 12:
+        rest = payment_status_dist[12:]
+        payment_status_dist = payment_status_dist[:12] + [
+            {"bucket": "other", "count": sum(item["count"] for item in rest)}
+        ]
 
     # Compare disclosed prices within the same currency.
     uzs_currency = func.upper(func.btrim(TenderEvidence.currency)).in_(["UZS", "СУМ", "СЎМ", "SUM"])
@@ -213,11 +243,11 @@ async def get_tender_stats(
     # 15. Rate limited sources
     from models.tender import TenderSyncState
     q_rl = select(TenderSyncState.state_key, TenderSyncState.state_json).where(TenderSyncState.state_key.like("collector:rate_limit:%"))
-    res_rl = await session.execute(q_rl)
+    rate_limit_rows = (await session.execute(q_rl)).all() if mode == "full" else []
     rate_limited_sources = []
     from datetime import timezone
     import json
-    for r in res_rl.all():
+    for r in rate_limit_rows:
         state_json = r[1]
         if isinstance(state_json, str):
             try:

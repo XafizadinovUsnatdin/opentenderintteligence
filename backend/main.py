@@ -1,20 +1,23 @@
 from fastapi import FastAPI, Depends, Query, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from typing import Optional, List, Any, Dict
+from fastapi.responses import JSONResponse
+from typing import Optional, List, Any, Dict, Literal
 from sqlalchemy import select, desc, func, text, or_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from contextlib import asynccontextmanager
+from asyncio import Lock
 import httpx
 import re
 import os
 from datetime import date
 from pathlib import Path
+from time import monotonic
 
 from database import db, get_db_session, async_session_maker
 import crud
-from risk_analysis import read_risk_analysis
+from risk_analysis import risk_page, risk_refresh_failed, risk_snapshot
 from organization_comparison import METHODS, read_organization_comparison
 import schemas
 from auth import (
@@ -53,7 +56,8 @@ async def lifespan(app: FastAPI):
             session.add(default_admin)
             await session.commit()
             print("Dashboard admin account created")
-            
+
+    await risk_snapshot()
     yield
     # Shutdown
     await db.disconnect()
@@ -459,6 +463,21 @@ async def agent_chat(
 # --- Tender Data Endpoints (Authenticated) ---
 PRICE_QUERY = text(Path(__file__).with_name("price_intelligence.sql").read_text(encoding="utf-8"))
 BUYER_QUERY = text(Path(__file__).with_name("buyer_statistics.sql").read_text(encoding="utf-8"))
+_archive_cache = {}
+_archive_locks = {PRICE_QUERY: Lock(), BUYER_QUERY: Lock()}
+
+
+async def cached_archive_query(session: AsyncSession, query):
+    cached = _archive_cache.get(query)
+    if cached is not None and monotonic() < cached[0]:
+        return cached[1]
+    async with _archive_locks[query]:
+        cached = _archive_cache.get(query)
+        if cached is not None and monotonic() < cached[0]:
+            return cached[1]
+        result = (await session.execute(query)).scalar_one()
+        _archive_cache[query] = (monotonic() + 300, result)
+        return result
 
 
 @app.get("/api/v1/price-intelligence")
@@ -466,7 +485,7 @@ async def get_price_intelligence(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
-    return (await session.execute(PRICE_QUERY)).scalar_one()
+    return await cached_archive_query(session, PRICE_QUERY)
 
 
 @app.get("/api/v1/buyer-statistics")
@@ -474,15 +493,30 @@ async def get_buyer_statistics(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
-    return (await session.execute(BUYER_QUERY)).scalar_one()
+    return await cached_archive_query(session, BUYER_QUERY)
 
 
 @app.get("/api/v1/risk-analysis")
 async def get_risk_analysis(
     current_user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_db_session),
 ):
-    return await read_risk_analysis(session)
+    snapshot = await risk_snapshot(wait=True)
+    if snapshot is None:
+        raise HTTPException(503, "Risk analysis is temporarily unavailable.")
+    return snapshot
+
+
+@app.post("/api/v1/risk-analysis/page")
+async def get_risk_analysis_page(
+    filters: schemas.RiskPageRequest,
+    current_user: User = Depends(get_current_user),
+):
+    snapshot = await risk_snapshot()
+    if snapshot is None:
+        if risk_refresh_failed():
+            raise HTTPException(503, "Risk analysis is temporarily unavailable.")
+        return JSONResponse({"status": "preparing"}, status_code=202)
+    return await run_in_threadpool(risk_page, snapshot, filters.page, filters.query, filters.rule, filters.saved_ids)
 
 
 @app.get("/api/v1/organizations", response_model=list[schemas.OrganizationOption])
@@ -524,6 +558,7 @@ async def get_stats(
     payment_status: Optional[str] = Query(None),
     deal_status_values: list[str] | None = Query(None),
     payment_status_values: list[str] | None = Query(None),
+    mode: Literal["full", "overview", "analysis", "providers"] = "full",
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session)
 ):
@@ -539,7 +574,20 @@ async def get_stats(
         payment_status=payment_status,
         deal_status_values=deal_status_values,
         payment_status_values=payment_status_values,
+        mode=mode,
     )
+
+
+@app.get("/api/v1/payment-statuses", response_model=list[str])
+async def get_payment_statuses(
+    customer_inn: str | None = None,
+    provider_inn: str | None = None,
+    participant_inn: str | None = None,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    return await crud.list_payment_statuses(session, customer_inn, provider_inn, participant_inn)
+
 
 @app.get("/api/v1/tenders", response_model=schemas.PaginatedTenders)
 async def get_tenders(

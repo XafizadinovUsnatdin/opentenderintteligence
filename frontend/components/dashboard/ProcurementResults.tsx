@@ -7,7 +7,7 @@ import { KPICard } from '@/components/dashboard/KPICard';
 import { BarChartComponent } from '@/components/dashboard/BarChart';
 import { PieChartComponent } from '@/components/dashboard/PieChart';
 import { Building2, Calendar, Database, List, Store } from 'lucide-react';
-import { fetchStats, fetchTenders, fetchTenderDetails, formatStatus, type FetchStatsParams, type StatsResponse } from '@/lib/api';
+import { fetchPaymentStatuses, fetchStats, fetchTenders, fetchTenderDetails, formatStatus, type FetchStatsParams, type StatsResponse } from '@/lib/api';
 import { TenderDetail } from '@/components/tenders/TenderDetail';
 import { FilterSection } from '@/components/tenders/FilterSection';
 import { ProviderDetail } from '@/components/tenders/ProviderDetail';
@@ -68,34 +68,49 @@ export function DashboardResults({ scope = allOrganizations, view }: { scope?: S
   const [typeOptions, setTypeOptions] = useState<string[]>([]);
   const [dealStatusOptions, setDealStatusOptions] = useState<string[]>([]);
   const [paymentStatusOptions, setPaymentStatusOptions] = useState<string[]>([]);
+  const [paymentStatusesState, setPaymentStatusesState] = useState<'idle' | 'loading' | 'loaded' | 'failed'>('idle');
+  const statsMode = view === 'analysis' ? 'analysis' : 'overview';
   const [selectedSourceForYearStats, setSelectedSourceForYearStats] = useState<string>('xarid.uzex.uz');
 
-  const loadStats = useCallback(async () => {
+  const loadStats = useCallback(async (signal: AbortSignal) => {
     try {
       const data = await fetchStats({
         ...scope,
-        top_limit: 30,
-      });
+        top_limit: 30, mode: statsMode,
+      }, signal);
+      if (signal.aborted) return;
       setStats(data);
       if (data) {
         const dbSources = Object.keys(data.by_source || {});
         setSourceOptions(dbSources);
         setTypeOptions(Object.keys(data.by_category));
         setDealStatusOptions(data.deal_status_options.map(encodeURIComponent));
-        setPaymentStatusOptions(data.payment_status_options.map(encodeURIComponent));
       }
       setError(null);
     } catch (err) {
+      if (signal.aborted) return;
       console.error("Error fetching stats:", err);
       setError("Ma'lumotlarni yuklashda xatolik yuz berdi.");
     }
-  }, [scope]);
+  }, [scope, statsMode]);
+
+  async function loadPaymentStatusOptions() {
+    if (paymentStatusesState === 'loading' || paymentStatusesState === 'loaded') return;
+    setPaymentStatusesState('loading');
+    try {
+      const options = await fetchPaymentStatuses(scope);
+      setPaymentStatusOptions(options.filter(Boolean).map(encodeURIComponent));
+      setPaymentStatusesState('loaded');
+    } catch {
+      setPaymentStatusesState('failed');
+    }
+  }
 
   const loadTopProviders = useCallback(async () => {
     try {
       const data = await fetchStats({
         ...scope,
-        top_limit: 1000,
+        top_limit: 1000, mode: 'providers',
         deal_status_values: statusValues(topProvidersDealStatus),
         payment_status_values: statusValues(topProvidersPaymentStatus),
       });
@@ -120,17 +135,19 @@ export function DashboardResults({ scope = allOrganizations, view }: { scope?: S
 
   useEffect(() => {
     if (view !== 'records') return;
-    let active = true;
+    const controller = new AbortController();
     setIsTableLoading(true);
     setTableError('');
-    fetchTenders({ ...listFilters, page, page_size: pageSize }).then((data) => {
-      if (!active) return;
-      setTenders(data.items || []);
-      setTotalItems(data.total ?? 0);
-      setTableError(data.error ? 'Xaridlar ro‘yxatini yuklab bo‘lmadi.' : '');
-      setIsTableLoading(false);
-    });
-    return () => { active = false; };
+    const timer = setTimeout(() => {
+      fetchTenders({ ...listFilters, page, page_size: pageSize }, controller.signal).then((data) => {
+        if (controller.signal.aborted) return;
+        setTenders(data.items || []);
+        setTotalItems(data.total ?? 0);
+        setTableError(data.error ? 'Xaridlar ro‘yxatini yuklab bo‘lmadi.' : '');
+        setIsTableLoading(false);
+      });
+    }, listFilters.q ? 260 : 0);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [listFilters, page, pageSize, view]);
 
   const getTodayDateString = () => {
@@ -187,7 +204,11 @@ export function DashboardResults({ scope = allOrganizations, view }: { scope?: S
     }
   }, [scope]);
 
-  useEffect(() => { loadStats(); }, [loadStats]);
+  useEffect(() => {
+    const controller = new AbortController();
+    loadStats(controller.signal);
+    return () => controller.abort();
+  }, [loadStats]);
   useEffect(() => { if (view === 'analysis') loadTopProviders(); }, [view, loadTopProviders]);
   useEffect(() => { if (view === 'today') loadTodayTenders(); }, [view, loadTodayTenders]);
 
@@ -310,7 +331,9 @@ export function DashboardResults({ scope = allOrganizations, view }: { scope?: S
 
         <PieChartComponent data={data.by_source} title={copy("Manbalar bo'yicha", "By source", "По источникам")} />
         <PieChartComponent data={data.by_deal_status} title={copy("Shartnoma holatlari", "Contract statuses", "Статусы договоров")} />
-        <PieChartComponent data={data.by_payment_status} title={copy("To'lov holatlari", "Payment statuses", "Статусы оплаты")} />
+        <PieChartComponent data={Object.fromEntries(Object.entries(data.by_payment_status).map(([name, count]) => [
+          name === '__other__' ? copy('Boshqa holatlar', 'Other statuses', 'Прочие статусы') : name, count,
+        ]))} title={copy("To'lov holatlari", "Payment statuses", "Статусы оплаты")} />
       </div>
 
       {/* Top Lists Section */}
@@ -384,6 +407,7 @@ export function DashboardResults({ scope = allOrganizations, view }: { scope?: S
                 <label className="block text-[10px] uppercase tracking-wider text-muted-foreground mb-1 font-semibold">{copy("To'lov holati", "Payment status", "Статус оплаты")}</label>
                 <select
                   value={topProvidersPaymentStatus}
+                  onFocus={() => { void loadPaymentStatusOptions(); }}
                   onChange={(e) => setTopProvidersPaymentStatus(e.target.value)}
                   className="w-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-foreground text-xs rounded px-2 py-1 focus:ring-0 cursor-pointer"
                 >
@@ -481,6 +505,9 @@ export function DashboardResults({ scope = allOrganizations, view }: { scope?: S
           paymentStatusValue={paymentStatus}
           onPaymentStatusChange={(val) => { setPaymentStatus(val); setPage(1); }}
           paymentStatusOptions={paymentStatusOptions}
+          onOpenPaymentStatuses={() => { void loadPaymentStatusOptions(); }}
+          paymentStatusesLoading={paymentStatusesState === 'loading'}
+          paymentStatusesFailed={paymentStatusesState === 'failed'}
           filterEndDate={filterEndDate}
           onFilterEndDateChange={(val) => { setFilterEndDate(val); setPage(1); }}
           yearsValue={years}

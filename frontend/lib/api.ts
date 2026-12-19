@@ -60,6 +60,17 @@ export interface FetchStatsParams {
   payment_status?: string;
   deal_status_values?: string[];
   payment_status_values?: string[];
+  mode?: 'overview' | 'analysis' | 'providers';
+}
+
+export async function fetchPaymentStatuses(scope: Pick<FetchStatsParams, 'customer_inn' | 'provider_inn' | 'participant_inn'>): Promise<string[]> {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(scope)) {
+    if (value) params.set(name, value);
+  }
+  const response = await fetch(`${API_BASE_URL}/payment-statuses?${params}`, { headers: getAuthHeaders(), cache: 'no-store' });
+  if (!response.ok) throw new Error('Could not load payment statuses');
+  return response.json();
 }
 
 export interface FetchTendersParams {
@@ -81,7 +92,7 @@ export interface FetchTendersParams {
   years?: string;
 }
 
-export async function fetchStats(params: FetchStatsParams = {}): Promise<StatsResponse> {
+export async function fetchStats(params: FetchStatsParams = {}, signal?: AbortSignal): Promise<StatsResponse> {
   try {
     const searchParams = new URLSearchParams();
     params.deal_status_values?.forEach(value => searchParams.append('deal_status_values', value));
@@ -90,6 +101,7 @@ export async function fetchStats(params: FetchStatsParams = {}): Promise<StatsRe
     if (params.provider_inn) searchParams.append('provider_inn', params.provider_inn);
     if (params.participant_inn) searchParams.append('participant_inn', params.participant_inn);
     if (params.top_limit) searchParams.append('top_limit', params.top_limit.toString());
+    if (params.mode) searchParams.set('mode', params.mode);
     if (params.start_date) searchParams.append('start_date', params.start_date);
     if (params.end_date) searchParams.append('end_date', params.end_date);
     if (params.deal_status_name) searchParams.append('deal_status_name', params.deal_status_name);
@@ -98,6 +110,7 @@ export async function fetchStats(params: FetchStatsParams = {}): Promise<StatsRe
     const url = `${API_BASE_URL}/stats${searchParams.toString() ? `?${searchParams.toString()}` : ''}`;
     const response = await fetch(url, {
       cache: 'no-store',
+      signal,
       headers: {
         ...getAuthHeaders()
       }
@@ -156,7 +169,9 @@ export async function fetchStats(params: FetchStatsParams = {}): Promise<StatsRe
     const by_payment_status: Record<string, number> = {};
     if (data.payment_status_distribution) {
       data.payment_status_distribution.forEach((item: any) => {
-        if (item.name) {
+        if (item.bucket === 'other') {
+          by_payment_status.__other__ = item.count;
+        } else if (item.name) {
           const translatedName = formatStatus(item.name);
           by_payment_status[translatedName] = (by_payment_status[translatedName] || 0) + item.count;
         }
@@ -197,7 +212,7 @@ export function formatStatus(status: string): string {
   return /^[0-9]+$/.test(value) ? `Kod ${value}` : value || '';
 }
 
-export async function fetchTenders(params: FetchTendersParams) {
+export async function fetchTenders(params: FetchTendersParams, signal?: AbortSignal) {
   try {
     const searchParams = new URLSearchParams();
     if (params.page) searchParams.append('page', params.page.toString());
@@ -219,6 +234,7 @@ export async function fetchTenders(params: FetchTendersParams) {
 
     const response = await fetch(`${API_BASE_URL}/tenders?${searchParams.toString()}`, {
       cache: 'no-store',
+      signal,
       headers: {
         ...getAuthHeaders()
       }
@@ -236,7 +252,7 @@ export async function fetchTenders(params: FetchTendersParams) {
     }
     return result;
   } catch (error) {
-    console.error("fetchTenders failed:", error);
+    if (!signal?.aborted) console.error("fetchTenders failed:", error);
     return { items: [], total: 0, error: true };
   }
 }

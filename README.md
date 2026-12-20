@@ -1,5 +1,76 @@
 # XaridScan
 
+[Ochiq sayt](https://xaridscan.e-auksion.store/) · [Dashboardga kirish](https://dashboard.e-auksion.store/login) · [Telegram bot](https://t.me/opentenderintteligencebot)
+
+**XaridScan** — yetkazib beruvchilar, davlat buyurtmachilari va auditorlar uchun xarid qidiruvi va tahlili. Mos tenderni toping, avvalgi birlik narxlarini solishtiring yoki rasmiy manbaga tayangan holda lotni tekshiring.
+
+## XaridScan rasmlarda
+
+### Xaridlar reyestri
+
+![Xaridlar reyestri](docs/screenshots/dashboard-reyestr.png)
+
+### Lot kartasi
+
+![Lot kartasi](docs/screenshots/dashboard-lot.png)
+
+### Tashkilotlar tahlili
+
+![Tashkilotlar tahlili](docs/screenshots/dashboard-tashkilot.png)
+
+### Narx tahlili
+
+![Narx tahlili](docs/screenshots/dashboard-narx.png)
+
+### Ochiq sayt
+
+![Ochiq sayt](docs/screenshots/marketing.png)
+
+### Ochiq xaridlar statistikasi
+
+![Ochiq xaridlar statistikasi](docs/screenshots/marketing-statistika.png)
+
+### Xavf tahlili
+
+![Xavf tahlili](docs/screenshots/dashboard-xavf.png)
+
+### AI yordamchi
+
+![AI yordamchi](docs/screenshots/dashboard-ai.png)
+
+### Tashkilotlarni taqqoslash
+
+![Tashkilotlarni taqqoslash](docs/screenshots/dashboard-taqqoslash.png)
+
+## Ochiq sayt
+
+| Bo‘lim | Imkoniyatlar |
+|---|---|
+| [Xarid natijalari](https://xaridscan.e-auksion.store/#lotlar) | Hisobsiz arxivdan mahsulot, tashkilot, STIR yoki lot raqami bo‘yicha qidirish. Sana va minimal–maksimal summa filtri, lotning boshlanish yoki yopilish vaqti va asl e’lon havolasi. |
+| Yaqin muddatlar | Keyingi 48 soat ichida yopiladigan xaridlar sonini ko‘rish. |
+| [Statistika](https://xaridscan.e-auksion.store/statistika) | Arxiv qamrovi, xaridlar hajmi, manbalar, yillar, toifalar va bitim holatlari grafiklari. Backend javob bermaganda oxirgi saqlangan qiymatlar ko‘rsatiladi. |
+| [Tashkilotlar](https://xaridscan.e-auksion.store/tashkilotlar) | Tashkilotlarni qidirish, xaridlar soni va hajmini ko‘rish. |
+| [Tekshiruv](https://xaridscan.e-auksion.store/tekshiruv) | Tekshiruvga ajratilgan lotlar jadvali, signal sababi va mavjud manba havolasi. Signal auditor uchun tekshiruvga asos beradi. |
+| [Tariflar](https://xaridscan.e-auksion.store/#tariflar) | Bepul sinovni boshlash, tariflarni solishtirish va Telegram orqali ariza yuborish. Ochiq manbalar va ko‘p so‘raladigan savollar ham saytda berilgan. |
+
+## Dashboard
+
+| Bo‘lim | Imkoniyatlar |
+|---|---|
+| Reyestr va statistika | Lot yoki mahsulot bo‘yicha qidirish. Manba, xarid turi, yil, shartnoma sanasi, yopilish muddati, bitim holati, to‘lov holati va summa bo‘yicha filtrlar. Ustunlarni tanlash, Excel va CSV eksporti, umumiy hamda kunlik ko‘rsatkichlar. |
+| Lot kartasi | Buyurtmachi va yetkazib beruvchi, mahsulot tavsifi, sanalar, narx va holat. Manbada berilgan ishtirokchilar va hujjatlar hamda rasmiy portal havolasi. |
+| Tashkilotlar tahlili | Nom yoki STIR orqali buyurtmachi yoki yetkazib beruvchini topish. Tanlangan tashkilot xaridlarini filtrlash, to‘lov holatlari, yirik xaridlar va hamkorlarni ko‘rish. |
+| Taqqoslash | 2–10 ta buyurtmachini bir davr va xarid usuli bo‘yicha solishtirish. Xarid hajmi, birlik narxi, bitta taklifli lotlar va eng yirik yetkazib beruvchi ulushi. |
+| Narx tahlili | Katalogni nom, toifa, tavsif yoki kod bo‘yicha izlash. So‘nggi qayd etilgan birlik narxi, yetkazib beruvchilar kesimi va davr bo‘yicha grafiklar. |
+| Xavf tahlili | Ustuvor tekshiruv va kuchsizroq belgilarni alohida ko‘rish. Signal sababi, lot dalillari, ish jildi, ekspert xulosasi va hisobot. |
+| AI yordamchi | Xaridlar haqida savol berish, javobdan tegishli lotga va rasmiy manbaga o‘tish. |
+| Xabarnomalar | Mahsulot yoki xizmat va summa shartlari bo‘yicha qidiruvga obuna bo‘lish. Mos yangi lot chiqqanda kabinetda va ulangan Telegram botda xabar olish. |
+| Hisob va sozlamalar | Kirish, ro‘yxatdan o‘tish, til va mavzuni tanlash. Admin uchun foydalanuvchilar, faoliyat jurnali va yig‘uvchi holati. |
+
+**Obuna:** 15 kun bepul, bir hisob uchun kuniga 100 ta reyestr yoki lot so‘rovi. Start — 59 000 so‘m/oy, Pro — 149 000 so‘m/oy, Jamoa — 299 000 so‘m/oy (3 ta Pro hisob). [Tarifga ariza](https://xaridscan.e-auksion.store/#tariflar) Telegram orqali qabul qilinadi. Onlayn to‘lov ishlab chiqilmoqda.
+
+**Sozlangan Windows noutbukida:** loyiha ildizida PowerShell orqali `.\backend\desktop-control.ps1 -Action Start` yoki `.\backend\desktop-control.ps1 -Action Stop` buyrug‘ini bajaring. Backend va yig‘uvchi alohida boshqariladi.
+
 **XaridScan** O‘zbekiston davlat xaridlari haqidagi ochiq ma’lumotlarni bir joyga yig‘adi. Unda tashkilotlarning xaridlarini ko‘rish, narxlarni solishtirish va qo‘shimcha tekshiruvga arziydigan lotlarni topish mumkin. Yig‘uvchi bitta tashkilot STIRiga bog‘lanmagan. Qamrov har bir portal ochiq bergan ma’lumotlar va yig‘ib ulgurilgan sahifalarga bog‘liq.
 
 > **Risk signali tekshiruvni qayerdan boshlashni ko‘rsatadi.** Masalan, bir kunda bir xil narxda 12 ta shartnoma tuzilishi alohida ehtiyojlarni ham, xaridni bo‘lib tashlashni ham anglatishi mumkin. Xulosa chiqarish uchun lotlar, xarid rejasi va birlamchi hujjatlar tekshiriladi.
@@ -15,8 +86,8 @@
 | [Tashkilotlar tahlili](frontend/app/dashboard/organizations/page.tsx) | Nom yoki STIR bilan tashkilotni topish, xaridor yoki sotuvchi sifatidagi faoliyatini ko‘rish | Ikkala rol bo‘yicha filtr buyurtmachi va yetkazib beruvchi maydonlaridan qidiradi. Barcha yutqazgan ishtirokchilarni qamramaydi. |
 | [Taqqoslash](frontend/app/dashboard/compare/page.tsx) | 2–10 ta buyurtmachining xarid hajmi, raqobati, sotuvchilari va mos lotlarini solishtirish | Narx guruhida kamida ikki xaridor, bir xil kod, birlik, valyuta, usul, hudud qiymati va oy talab qilinadi. Bo‘sh hududlar ham bir guruhga tushishi mumkin. |
 | [Narx tahlili](frontend/app/dashboard/price-intelligence/page.tsx) | UZEX auksion lotlaridagi birlik narxi, tarixiy dinamika va noodatiy narxlarni ko‘rish | Tarixiy taqqoslash uchun boshqa buyurtmachilarning oldingi bitimlari ishlatiladi. |
-| [Xavf tahlili](frontend/app/dashboard/risk-analysis/page.tsx) | Signallarni saralash, izoh va dalillarni ko‘rish, ekspert xulosasi va hisobot tayyorlash | 30 balldan boshlab lot ustuvor tekshiruvga chiqadi. Bu ichki saralash mezoni. |
-| [AI yordamchi](frontend/app/dashboard/ai-assistant/page.tsx) | Baza bo‘yicha savol berish | OpenRouter yoqilgan bo‘lsa, savol va tanlangan ma’lumotlar tashqi modelga uzatilishi mumkin. Kalitsiz rejimda javob bazadagi mos yozuvlarga tayanadi. |
+| [Xavf tahlili](frontend/app/dashboard/risk-analysis/page.tsx) | Signallarni saralash, izoh va dalillarni ko‘rish, ekspert xulosasi va hisobot tayyorlash | Ustuvor tekshiruv uchun kamida 30 ball hamda bir nechta mustaqil belgi yoki bevosita tafovut dalili talab qilinadi. |
+| [AI yordamchi](frontend/app/dashboard/ai-assistant/page.tsx) | Baza bo‘yicha savol berish | Gemini yoki OpenRouter yoqilgan bo‘lsa, savol va tanlangan ma’lumotlar tashqi modelga uzatilishi mumkin. Kalitsiz rejimda javob bazadagi mos yozuvlarga tayanadi. |
 | [Sozlamalar](frontend/app/dashboard/settings/page.tsx) | Hisobni boshqarish, admin sifatida foydalanuvchilar, jurnal va yig‘uvchi holatini kuzatish | Sinxronlash vaqti portalning eng so‘nggi bitim sanasidan farq qiladi. |
 | [Kirish va ro‘yxatdan o‘tish](frontend/app/login/page.tsx) | Hisob ochish yoki tizimga kirish | Ochiq ro‘yxatdan o‘tish `user` rolini beradi. Ekspert xulosasini serverga faqat admin yozadi. |
 
@@ -242,9 +313,11 @@ npm ci
 npm run dev -- --webpack
 ```
 
-Brauzerda [kirish sahifasi](http://localhost:3000/login), [Dashboard](http://localhost:3000/dashboard), [Xavf tahlili](http://localhost:3000/dashboard/risk-analysis) va [FastAPI hujjatlari](http://127.0.0.1:8000/docs) ochiladi. Ro‘yxatdan o‘tishda login 3–32 belgidan iborat bo‘ladi. Lotin harflari, raqam, nuqta, pastki chiziq va tire qabul qilinadi. Parol kamida 15 belgi va UTF-8 da ko‘pi bilan 72 bayt bo‘lishi kerak.
+Brauzerda [kirish sahifasi](http://localhost:3000/login), [Dashboard](http://localhost:3000/dashboard), [Xavf tahlili](http://localhost:3000/dashboard/risk-analysis) va [FastAPI hujjatlari](http://127.0.0.1:8000/docs) ochiladi. Ro‘yxatdan o‘tishda login 3–32 belgidan iborat bo‘ladi. Lotin harflari, raqam, nuqta, pastki chiziq va tire qabul qilinadi. Parol kamida 8 belgi va UTF-8 da ko‘pi bilan 72 bayt bo‘lishi kerak.
 
 ### 5.4. Yig‘uvchini alohida boshqarish
+
+Windows’dagi **XaridScan Collector Start - 2026 Noyabr** tugmasi 2026-yil 1-noyabrdan boshlab sanalangan lotlarni yig‘adi. **XaridScan Collector Stop** ushbu loyihaning collector konteynerlarini to‘xtatadi. Bu sana chegarasi yangi yig‘imga qo‘llanadi. Boshqaruv skripti `backend/collector-control.ps1` faylida. Collector kodi alohida [tenderai_collector reposida](https://github.com/XafizadinovUsnatdin/tenderai_collector) joylashgan va lokalda `backend/collector` papkasiga olinadi.
 
 Quyidagi usullardan keraklisini tanlang. Buyruqlar `backend/collector` ichida bajariladi. Mavjud yig‘uvchi ishlab turganda ikkinchi nusxani yoqmang. Avval `docker ps -a` orqali alohida yaratilgan konteynerni ham tekshiring.
 
@@ -254,9 +327,8 @@ Quyidagi usullardan keraklisini tanlang. Buyruqlar `backend/collector` ichida ba
 | Doimiy yig‘ish | `docker compose up -d --build collector` |
 | Compose yig‘uvchisini to‘xtatish | `docker compose stop collector` |
 | Oxirgi jurnal | `docker compose logs --tail 100 collector` |
-| Alohida nomlangan eski konteynerni davom ettirish | `docker start davlatxaridlari-collector`, faqat shu nomdagi konteyner mavjud bo‘lsa |
 | Alohida konteynerni to‘xtatish | `docker stop davlatxaridlari-collector` |
-| Tarixiy sahifalarni bir marta yig‘ish | `docker compose run --rm collector python -m app.collector --full-backfill --years-back 5` |
+| 2026-yil noyabrdan tarixiy sahifalarni bir marta yig‘ish | `docker compose run --rm collector python -m app.collector --full-backfill --from-date 2026-11-01` |
 
 Tarixiy rejim ko‘p vaqt, disk va portal so‘rovlarini talab qiladi. Avval bitta siklni tekshirib, disk sarfini kuzating. Portal so‘rovlarni cheklasa, parallelizmni va sahifalar sonini kamaytiring. Oddiy rejimda `--sleep-seconds` ishlar tugagandan keyingi tanaffusni belgilaydi.
 
@@ -271,6 +343,10 @@ pg_restore -h 127.0.0.1 -p 55432 -U tenderai -d tenderai_restore --no-owner --no
 ```
 
 Tiklangan nusxada jadval va ustunlarni tekshiring. Eski nusxa uchun yig‘uvchining sxema yangilashini aynan tiklangan bazaga yo‘naltiring. API va yig‘uvchi turli bazalarga qarasa, yangi ma’lumot dashboardda ko‘rinmaydi.
+
+### Telegram orqali bugungi xavfli lotlar
+
+[Backend sozlamalari](backend/README.md#telegram) orqali shaxsiy chatni ulang. Lokal API bugungi bitimlar o‘zgarishini kuzatadi va xavf hisobi tugashi bilan 30 yoki undan yuqori ball to‘plagan lotlarni yuborish navbatiga qo‘yadi. Dashboard ochiq turishi shart emas. Telegram bot tokeni faqat `backend/.env` ichida saqlanadi.
 
 <a id="risk"></a>
 ## 6. Xavf tahlilining barcha bo‘limlari

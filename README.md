@@ -36,7 +36,7 @@
 
 ### AI yordamchi
 
-![AI yordamchi](docs/screenshots/dashboard-ai.png)
+<img width="1280" height="714" alt="image" src="https://github.com/user-attachments/assets/082a2535-3f6e-4b51-b50d-b170d8faf155" />
 
 ### Tashkilotlarni taqqoslash
 

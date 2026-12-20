@@ -99,6 +99,67 @@
 4. Eski va yangi lotni manbada oching. Mahsulot sifati, miqdori, yetkazish joyi va bekor qilishning haqiqiy sanasini solishtiring.
 5. Kuzatuvni shaxsiy ish jildiga saqlang. Admin dalil asosida ekspert xulosasini kiritishi mumkin. Hisobotni yuklab oling.
 
+
+1. SQL asosiy qoidalari (8 ta — risk_analysis.sql)
+single_bid (35 ball) — Tenderda faqat 1 ta ishtirokchi qatnashib, raqobatsiz yutgan.
+supplier_concentration (30 ball) — Buyurtmachi bir xil xarid usulidagi lotlarning katta qismini bitta sotuvchiga bergan.
+similar_after_cancellation (30 ball) — Lot bekor qilingach, xuddi o‘sha mahsulotlar to‘plami qayta o‘tkazilgan.
+purchase_cluster (25 ball) — Do‘kon/elektron xaridlarda bir buyurtmachi va bir sotuvchi o‘rtasida bir xil kodli mahsulot qayta-qayta olingan.
+purchase_jump (15 ball) — Xuddi shu mahsulot bo‘yicha avvalgi xaridga nisbatan summa keskin sakragan.
+near_start_price (10 ball) — Yakuniy shartnoma boshlang‘ich narxning 99–100% ida (deyarli tushmasdan) tuzilgan.
+high_advance (15 ball) — 50% dan 100% gacha yuqori oldindan avans belgilangan.
+same_tax_id (0 ball) — Buyurtmachi va sotuvchining STIRi bir xil chiqqan (ma’lumot sifati belgisi).
+2. Lotni bo‘lish, muddat va bajarilish (12 ta — risk_features.py)
+burst (35 ball) — 1 soat ichida (3+ alohida vaqtda) bir xil mahsulot, miqdor va narxda kamida 3 ta lot o‘tkazilgan.
+split_day (20 ball) — Bir kun ichida bir xil mahsulot, miqdor va narxda kamida 3 ta lot o‘tkazilgan.
+split_month (15 ball) — Bir oy ichida kamida 3 har xil kunda xuddi shu mahsulotdan 5+ marta bo‘lib olingan.
+multi_vendor (10 ball) — Bir oy ichida xuddi shu mahsulot 3+ ta har xil sotuvchidan bo‘lib olingan.
+cross_market (15 ball) — Bir oy ichida bir xil mahsulot ham oddiy do‘kondan (xarid.uzex.uz), ham milliy do‘kondan (/national) olingan.
+near_limit (25 ball) — Qonuniy limitning 95%–100% oralig‘ida kamida 3 ta lot o‘tkazilgan (limitdan qochish).
+year_end (10 ball) — Dekabr oyida kamida 5 ta lot bilan yillik xarid summasining 50%+ i sarflangan.
+short_window (15 ball) — eTender arizalarini qabul qilish muddati 48 soatdan kam (juda qisqa) bo‘lgan.
+many_no_cut (15 ball) — 5+ ta ishtirokchi kirgan, lekin narx boshlang‘ich narxdan deyarli tushmagan (99–100%).
+advance_cancel (25 ball) — 50–100% avansli shartnoma keyinchalik bekor qilingan.
+execution_gap (15 ball) — Shartnoma bekor qilinmagan, lekin 100% to‘liq bajarilmagan (0 < execution < 100%).
+rotation (15 ball) — 2 ta sotuvchi 6 kun ketma-ket navbatma-navbat (A–B–A–B–A–B) yutib borgan.
+3. Narx, bekor qilish va Machine Learning (13 ta — risk_features.py & risk_models.py)
+reaward (30 ball) — Lot bekor qilinib, 30 kun ichida 25%+ qimmatroq narxda qayta berilgan.
+price_gap (25 ball) — Birlik narx kamida 3 ta boshqa buyurtmachining oxirgi 90 kunlik median narxidan 1.5x+ qimmat.
+price_spike (15 ball) — Shu buyurtmachi va sotuvchi 30 kun ichida xuddi shu mahsulotni oldingidan 1.5x+ qimmatga olgan.
+artificial_discount (15 ball) — Narx bozordan 1.5x+ qimmat, lekin boshlang‘ich narx undan ham 15%+ baland qo‘yilib "chegirma" ko‘rsatilgan.
+bulk (15 ball) — Miqdor boshqalardan katta (ulgurji), lekin narx arzonlashish o‘rniga bozordan 25%+ qimmat.
+low_cancel (15 ball) — Bozor narxidan 35%+ arzon (<= 0.65x) bo‘lgan lot bekor qilingan.
+new_winner (10 ball) — Bozor narxidan 30%+ arzon narxda mutlaqo yangi sotuvchi yutgan.
+model_price (10 ball) — XGBoost bashorat qilgan narxdan ham, bozor medianasidan ham 1.5x+ qimmat.
+ai_day (10 ball) — Isolation Forest + LOF buyurtmachining o‘sha kunini noodatiy (anomal) kun deb topgan.
+expert_model (10 ball) — CatBoost + XGBoost ansambli auditorlar qarorlariga tayanib ≥ 75% xavf ehtimolini ko‘rsatgan.
+buyer_cancel (10 ball) — Buyurtmachining kamida 10 ta lotidan 50%+ i bekor qilingan.
+cancel_rate (15 ball) — Sotuvchining kamida 10 ta lotidan 50%+ i bekor qilingan.
+pair_cancel (15 ball) — Shu buyurtmachi–sotuvchi juftligining kamida 10 ta lotidan 50%+ i bekor qilingan.
+4. Bog‘liqlik va Graf tahlili (7 ta — risk_features.py)
+value_share (20 ball) — Buyurtmachi (10+ lot) byudjetining 80%+ i bitta sotuvchiga ketgan.
+dependent (10 ball) — Sotuvchi (10+ lot) tushumining 90%+ i bitta buyurtmachidan kelgan.
+mutual (15 ball) — Yuqoridagi ikkalasi birdaniga: buyurtmachi ham, sotuvchi ham bir-biriga qattiq bog‘langan.
+new_large (10 ball) — 180+ kundan keyin paydo bo‘lgan yangi sotuvchi birdaniga eng yirik 1% lik katta summani yutgan.
+regional (10 ball) — Sotuvchi (10+ lot) bitimlarining 95%+ ini bitta hududdagi 5+ ta buyurtmachi bilan qilgan.
+reciprocal (10 ball) — Grafda o‘zaro bitim: A tashkilot B dan, B esa A dan sotib olgan (A ↔ B).
+cycle (15 ball) — Grafda 365 kun ichida yopiq uchburchak zanjir (A → B → C → A).
+5. Tasdiqlangan dalillar va ishtirokchilar tahlili (11 ta — risk_evidence.py)
+unreceived (35 ball) — Yakuniy hisob-kitobda pul to‘langan, lekin tovar umuman qabul qilinmagan (accepted = 0).
+payment_gap (30 ball) — Qabul qilingan tovardan ko‘ra ko‘proq pul to‘langan.
+related_party (30 ball) — Ishtirokchi bilan buyurtmachining egasi yoki benefitsiari bir xil (manfaatlar to‘qnashuvi).
+related_bid (30 ball) — 2 ta ishtirokchining egasi, benefitsiari, direktori yoki kontakti bir xil (o‘zaro bog‘liq firmalar).
+cover_bid (20 ball) — Bitta sotuvchi yutib, ikkinchi sotuvchi kamida 5 marta unga qarshi yutqazib "fon" bo‘lib kirgan.
+market (20 ball) — Bir xil shartlardagi tasdiqlangan bozor narxidan 1.5x+ qimmat.
+amended (20 ball) — Shartnoma summasi qo‘shimcha kelishuv bilan asl narxdan 25%+ oshirilgan.
+close_bids (15 ball) — 2 ta ishtirokchi bergan narx deyarli bir xil (farq ≤ 0.1%).
+young_supplier (15 ball) — Ro‘yxatdan o‘tganiga 90 kun bo‘lmagan yangi firma birdan 3 ta lot yutgan.
+co_bid (10 ball) — 2 ta ishtirokchi bir buyurtmachida kamida 5 marta birga qatnashgan.
+timing (10 ball) — 2 ta ishtirokchi narx taklifini 5 soniya ichida ketma-ket topshirgan.
+
+
+
+
 <a id="architecture"></a>
 ## 2. Arxitektura va kod xaritasi
 
